@@ -270,13 +270,12 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
     // Write all messages from a queue to the sink
     let (stream_writer, stream_receiver) = unbounded_channel::<Message>();
 
-    let mut sink_task = tokio::spawn(sink_from_queue(
-        addr,
-        use_zlib,
-        compress_rx,
-        stream_receiver,
-        sink,
-    ));
+    // The sink runs in this task, not a spawned one. Reading the stream also flushes queued
+    // frames, and the socket keeps a single write waker: polled from two tasks, a read could take
+    // the waker from a blocked write, leaving the writer asleep with the client's queue full
+    // (heartbeat ACKs included) until it timed out. One task means one waker.
+    let sink_task = sink_from_queue(addr, use_zlib, compress_rx, stream_receiver, sink);
+    tokio::pin!(sink_task);
 
     let mut shard_forward_task = None;
 
@@ -295,9 +294,8 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
             },
             result = &mut sink_task => {
                 match result {
-                    Ok(Ok(())) => warn!("[{addr}] Client sink closed, disconnecting"),
-                    Ok(Err(e)) => warn!("[{addr}] Writing to the client failed, disconnecting: {e}"),
-                    Err(e) => error!("[{addr}] Client sink task failed, disconnecting: {e}"),
+                    Ok(()) => warn!("[{addr}] Client sink closed, disconnecting"),
+                    Err(e) => warn!("[{addr}] Writing to the client failed, disconnecting: {e}"),
                 }
                 break;
             }
@@ -442,8 +440,6 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
     }
 
     debug!("[{addr}] Client disconnected");
-
-    sink_task.abort();
 
     if let Some(shard_forward_task) = shard_forward_task {
         shard_forward_task.abort();
