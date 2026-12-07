@@ -25,7 +25,7 @@ use tokio::{
 use tokio_websockets::{Error, Limits, Message, ServerBuilder};
 use tracing::{debug, error, info, trace, warn};
 
-use std::{convert::Infallible, future::ready, net::SocketAddr, sync::Arc, time::Duration};
+use std::{convert::Infallible, future::ready, net::SocketAddr, sync::Arc, time::{Duration, Instant}};
 
 use crate::{
     config::CONFIG,
@@ -194,10 +194,26 @@ async fn forward_shard(
         };
 
         // Send GUILD_CREATE/GUILD_DELETEs based on guild availability
-        for payload in shard_status.guilds.get_guild_payloads(&mut seq) {
-            trace!("[Shard {shard_id}] Sending newly created GUILD_CREATE/GUILD_DELETE payload");
-            let _res = stream_writer.send(Message::text(payload));
+        // Build one guild at a time and yield regularly: a full replay is CPU heavy and many
+        // clients replay at once when a bot rolls over, which must not starve heartbeats.
+        let started = Instant::now();
+        let guild_ids = shard_status.guilds.guild_ids();
+        for (index, guild_id) in guild_ids.iter().enumerate() {
+            if let Some(payload) = shard_status.guilds.get_guild_payload(*guild_id, &mut seq) {
+                trace!("[Shard {shard_id}] Sending newly created GUILD_CREATE/GUILD_DELETE payload");
+                if stream_writer.send(Message::text(payload)).is_err() {
+                    return;
+                }
+            }
+            if index % 16 == 15 {
+                tokio::task::yield_now().await;
+            }
         }
+        info!(
+            "[Shard {shard_id}] Replayed {} guilds in {:?}",
+            guild_ids.len(),
+            started.elapsed()
+        );
     } else {
         let _res = stream_writer.send(Message::text(RESUMED.to_string()));
     }

@@ -325,11 +325,13 @@ impl Guilds {
             .unwrap_or_default()
     }
 
-    pub fn get_guild_payloads<'a>(
-        &'a self,
-        sequence: &'a mut usize,
-    ) -> impl Iterator<Item = String> + 'a {
-        self.0.iter().guilds().map(move |guild| {
+    /// Guild IDs to replay, collected up front so no cache lock is held while payloads are built.
+    pub fn guild_ids(&self) -> Vec<Id<GuildMarker>> {
+        self.0.iter().guilds().map(|guild| guild.id()).collect()
+    }
+
+    pub fn get_guild_payload(&self, guild_id: Id<GuildMarker>, sequence: &mut usize) -> Option<String> {
+        self.0.guild(guild_id).map(|guild| {
             *sequence += 1;
 
             if guild.unavailable() == Some(true) {
