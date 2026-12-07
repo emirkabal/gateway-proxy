@@ -438,7 +438,9 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
             _ => {
                 if let Some(sender) = &shard_sender {
                     trace!("[{addr}] Sending {payload:?} to Discord directly");
-                    let _res = sender.send(payload.clone());
+                    // A String with simd-json, a JSON value without it.
+                    #[allow(clippy::implicit_clone)]
+                    let _res = sender.send(payload.to_string());
                 } else {
                     warn!("[{addr}] Client attempted to send payload before IDENTIFY",);
                 }
