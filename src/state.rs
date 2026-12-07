@@ -5,13 +5,14 @@ use twilight_gateway::MessageSender;
 use std::{
     collections::HashMap,
     sync::{Arc, RwLock},
+    time::{Duration, Instant},
 };
 
 use crate::{cache, dispatch::BroadcastMessage, model::JsonObject};
 
 /// Manager for the READY state of a shard.
 pub struct Ready {
-    inner: RwLock<Option<JsonObject>>,
+    inner: RwLock<Option<(JsonObject, Instant)>>,
     changed: Notify,
 }
 
@@ -24,7 +25,7 @@ impl Ready {
     }
 
     pub fn set_ready(&self, payload: JsonObject) {
-        *self.inner.write().unwrap() = Some(payload);
+        *self.inner.write().unwrap() = Some((payload, Instant::now()));
         self.changed.notify_waiters();
     }
 
@@ -33,7 +34,8 @@ impl Ready {
         self.changed.notify_waiters();
     }
 
-    pub async fn wait_until_ready(&self) -> JsonObject {
+    /// The READY payload and how long ago the shard became ready.
+    pub async fn wait_until_ready(&self) -> (JsonObject, Duration) {
         loop {
             // Register for the wakeup before checking: a set_ready between the check and the
             // wait would otherwise be missed (notify_waiters only wakes registered waiters),
@@ -44,8 +46,8 @@ impl Ready {
             notified.as_mut().enable();
 
             let payload = self.inner.read().unwrap().clone();
-            if let Some(payload) = payload {
-                return payload;
+            if let Some((payload, since)) = payload {
+                return (payload, since.elapsed());
             }
 
             notified.await;

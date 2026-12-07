@@ -53,6 +53,10 @@ const TRAILER: [u8; 4] = [0x00, 0x00, 0xff, 0xff];
 /// get no events and no heartbeat ACKs while its socket stays open).
 const SEND_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long after a shard's READY its unavailable guilds count as an outage rather than guilds
+/// Discord has yet to send.
+const UNAVAILABLE_AFTER: Duration = Duration::from_secs(60);
+
 async fn send_message<S>(addr: SocketAddr, sink: &mut S, message: Message) -> Result<(), Error>
 where
     S: Sink<Message, Error = Error> + Unpin + Send,
@@ -176,7 +180,7 @@ async fn forward_shard(
     debug!("[Shard {shard_id}] Starting to send events to client",);
 
     // Wait until we have a valid READY payload for this shard
-    let ready_payload = shard_status.ready.wait_until_ready().await;
+    let (ready_payload, ready_for) = shard_status.ready.wait_until_ready().await;
 
     // Subscribe before taking the snapshot, so events dispatched while it is built and queued
     // reach this client after it instead of being lost (a guild joining in between would never
@@ -217,7 +221,13 @@ async fn forward_shard(
                 tokio::task::yield_now().await;
             }
         }
-        let unavailable = shard_status.guilds.unavailable_guild_payloads(&mut seq);
+        // Right after the shard's READY, Discord is still sending its guilds and they arrive
+        // live. Only guilds still unavailable once that is over get a GUILD_DELETE.
+        let unavailable = if ready_for >= UNAVAILABLE_AFTER {
+            shard_status.guilds.unavailable_guild_payloads(&mut seq)
+        } else {
+            Vec::new()
+        };
         let unavailable_count = unavailable.len();
         for payload in unavailable {
             if stream_writer.send(Message::text(payload)).is_err() {
