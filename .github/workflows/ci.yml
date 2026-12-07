@@ -4,8 +4,18 @@ on: [push, pull_request]
 
 jobs:
   clippy:
-    name: Clippy
+    name: Clippy (${{ matrix.name }})
     runs-on: ubuntu-latest
+    # Fork: the Docker image is built with no-simd, so both feature sets must pass; types differ
+    # between them (payloads are simd-json values in one, serde_json values in the other).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: simd
+            features: ''
+          - name: no-simd
+            features: --no-default-features --features no-simd
 
     steps:
       - name: Checkout sources
@@ -19,12 +29,14 @@ jobs:
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
 
       - name: Add problem matchers
         run: echo "::add-matcher::.github/rust.json"
 
       - name: Run clippy
-        run: cargo clippy --target=x86_64-unknown-linux-gnu
+        run: cargo clippy --target=x86_64-unknown-linux-gnu ${{ matrix.features }}
 
   rustfmt:
     name: Formatting
