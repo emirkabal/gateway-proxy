@@ -23,14 +23,6 @@ impl Ready {
         }
     }
 
-    pub async fn wait_changed(&self) {
-        self.changed.notified().await;
-    }
-
-    pub fn is_ready(&self) -> bool {
-        self.inner.read().unwrap().is_some()
-    }
-
     pub fn set_ready(&self, payload: JsonObject) {
         *self.inner.write().unwrap() = Some(payload);
         self.changed.notify_waiters();

@@ -51,15 +51,14 @@ async fn send_message<S>(addr: SocketAddr, sink: &mut S, message: Message) -> Re
 where
     S: Sink<Message, Error = Error> + Unpin + Send,
 {
-    match tokio::time::timeout(SEND_TIMEOUT, sink.send(message)).await {
-        Ok(result) => result,
-        Err(_) => {
-            warn!("[{addr}] Writing to the client took over {SEND_TIMEOUT:?}, disconnecting");
-            Err(Error::Io(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "client write timed out",
-            )))
-        }
+    if let Ok(result) = tokio::time::timeout(SEND_TIMEOUT, sink.send(message)).await {
+        result
+    } else {
+        warn!("[{addr}] Writing to the client took over {SEND_TIMEOUT:?}, disconnecting");
+        Err(Error::Io(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "client write timed out",
+        )))
     }
 }
 
