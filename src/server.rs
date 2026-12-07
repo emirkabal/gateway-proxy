@@ -25,7 +25,7 @@ use tokio::{
 use tokio_websockets::{Error, Limits, Message, ServerBuilder};
 use tracing::{debug, error, info, trace, warn};
 
-use std::{convert::Infallible, future::ready, net::SocketAddr, sync::Arc};
+use std::{convert::Infallible, future::ready, net::SocketAddr, sync::Arc, time::Duration};
 
 use crate::{
     config::CONFIG,
@@ -41,6 +41,27 @@ const INVALID_SESSION: &str = r#"{"t":null,"s":null,"op":9,"d":false}"#;
 const RESUMED: &str = r#"{"t":"RESUMED","s":null,"op":0,"d":{}}"#;
 
 const TRAILER: [u8; 4] = [0x00, 0x00, 0xff, 0xff];
+
+/// How long writing one message to a client may take. A client that stops reading for this
+/// long is disconnected instead of being left with a sink that never writes again (it would
+/// get no events and no heartbeat ACKs while its socket stays open).
+const SEND_TIMEOUT: Duration = Duration::from_secs(30);
+
+async fn send_message<S>(addr: SocketAddr, sink: &mut S, message: Message) -> Result<(), Error>
+where
+    S: Sink<Message, Error = Error> + Unpin + Send,
+{
+    match tokio::time::timeout(SEND_TIMEOUT, sink.send(message)).await {
+        Ok(result) => result,
+        Err(_) => {
+            warn!("[{addr}] Writing to the client took over {SEND_TIMEOUT:?}, disconnecting");
+            Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "client write timed out",
+            )))
+        }
+    }
+}
 
 fn compress_full(compressor: &mut Compress, output: &mut Vec<u8>, input: &[u8]) {
     let before_in = compressor.total_in() as usize;
@@ -86,14 +107,35 @@ where
     if use_zlib {
         compress_full(&mut compress, &mut compression_buffer, HELLO.as_bytes());
 
-        sink.send(Message::binary(Bytes::from(compression_buffer.clone())))
-            .await?;
+        send_message(
+            addr,
+            &mut sink,
+            Message::binary(Bytes::from(compression_buffer.clone())),
+        )
+        .await?;
     } else {
-        sink.send(Message::text(HELLO.to_string())).await?;
+        send_message(addr, &mut sink, Message::text(HELLO.to_string())).await?;
     }
 
-    if compress_rx.await == Ok(Some(true)) {
-        use_zlib = true;
+    // Keep writing while waiting for the compression choice of IDENTIFY/RESUME: a client whose
+    // RESUME fails never sends it, and heartbeat ACKs and INVALID_SESSION queued meanwhile must
+    // still reach it (Gelbpunkt/gateway-proxy#29). Nothing compressed is queued before IDENTIFY.
+    let mut compress_rx = compress_rx;
+    loop {
+        tokio::select! {
+            biased;
+            choice = &mut compress_rx => {
+                if choice == Ok(Some(true)) {
+                    use_zlib = true;
+                }
+                break;
+            }
+            msg = message_stream.recv() => {
+                let Some(msg) = msg else { return Ok(()) };
+                trace!("[{addr}] Sending {msg:?}");
+                send_message(addr, &mut sink, msg).await?;
+            }
+        }
     }
 
     while let Some(msg) = message_stream.recv().await {
@@ -103,10 +145,14 @@ where
             compression_buffer.clear();
             compress_full(&mut compress, &mut compression_buffer, &msg.into_payload());
 
-            sink.send(Message::binary(Bytes::from(compression_buffer.clone())))
-                .await?;
+            send_message(
+                addr,
+                &mut sink,
+                Message::binary(Bytes::from(compression_buffer.clone())),
+            )
+            .await?;
         } else {
-            sink.send(msg).await?;
+            send_message(addr, &mut sink, msg).await?;
         }
     }
 
@@ -126,6 +172,11 @@ async fn forward_shard(
 
     // Wait until we have a valid READY payload for this shard
     let ready_payload = shard_status.ready.wait_until_ready().await;
+
+    // Subscribe before taking the snapshot, so events dispatched while it is built and queued
+    // reach this client after it instead of being lost (a guild joining in between would never
+    // arrive).
+    let mut event_receiver = shard_status.events.subscribe();
 
     if send_guilds {
         // Get a fake ready payload to send to the client
@@ -154,9 +205,6 @@ async fn forward_shard(
 
     // For formatting the sequence number as a string, reuse a buffer
     let mut buffer = Buffer::new();
-
-    // Subscribe to events for this shard
-    let mut event_receiver = shard_status.events.subscribe();
 
     loop {
         let res = event_receiver.recv().await;
@@ -199,7 +247,7 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
     // Write all messages from a queue to the sink
     let (stream_writer, stream_receiver) = unbounded_channel::<Message>();
 
-    let sink_task = tokio::spawn(sink_from_queue(
+    let mut sink_task = tokio::spawn(sink_from_queue(
         addr,
         use_zlib,
         compress_rx,
@@ -209,7 +257,29 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
 
     let mut shard_forward_task = None;
 
-    while let Some(Ok(msg)) = stream.next().await {
+    loop {
+        // The client is served while both halves work. A read error, or a sink that stopped
+        // writing, ends the connection so the client sees it close and reconnects, rather than
+        // waiting on a socket that will never answer again.
+        let msg = tokio::select! {
+            next = stream.next() => match next {
+                Some(Ok(msg)) => msg,
+                Some(Err(e)) => {
+                    warn!("[{addr}] Reading from the client failed, disconnecting: {e}");
+                    break;
+                }
+                None => break,
+            },
+            result = &mut sink_task => {
+                match result {
+                    Ok(Ok(())) => warn!("[{addr}] Client sink closed, disconnecting"),
+                    Ok(Err(e)) => warn!("[{addr}] Writing to the client failed, disconnecting: {e}"),
+                    Err(e) => error!("[{addr}] Client sink task failed, disconnecting: {e}"),
+                }
+                break;
+            }
+        };
+
         if !msg.is_text() && !msg.is_binary() {
             continue;
         }

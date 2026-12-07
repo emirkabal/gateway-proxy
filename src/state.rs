@@ -42,11 +42,21 @@ impl Ready {
     }
 
     pub async fn wait_until_ready(&self) -> JsonObject {
-        while !self.is_ready() {
-            self.wait_changed().await;
-        }
+        loop {
+            // Register for the wakeup before checking: a set_ready between the check and the
+            // wait would otherwise be missed (notify_waiters only wakes registered waiters),
+            // and reading the payload in the same step avoids unwrapping a READY that a
+            // set_not_ready cleared in between.
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
 
-        self.inner.read().unwrap().clone().unwrap()
+            if let Some(payload) = self.inner.read().unwrap().clone() {
+                return payload;
+            }
+
+            notified.await;
+        }
     }
 }
 

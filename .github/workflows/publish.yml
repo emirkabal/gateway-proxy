@@ -1,32 +1,21 @@
 name: Build Docker Images
 on: [push]
 
+# Fork: builds only the portable x86-64 image Kabal runs and publishes it to this repository's
+# GHCR package as :x86-64 and :<commit> from the kabals branch.
 jobs:
   build-docker-image:
-    strategy:
-      matrix:
-        target-cpu: ["znver3", "znver2", "skylake", "haswell", "sandybridge", "x86-64"]
-
-    name: Build for ${{ matrix.target-cpu }}
-    env:
-      DOCKER_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
-      DOCKER_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKER_TARGET_ACCOUNT: ${{ secrets.DOCKERHUB_TARGET }}
-
+    name: Build for x86-64
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout sources
-        uses: actions/checkout@v3
-
-      - name: Login to DockerHub
-        uses: docker/login-action@v2
-        if: env.DOCKER_USERNAME
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+        uses: actions/checkout@v4
 
       - name: Login to ghcr
-        uses: docker/login-action@v2
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -34,17 +23,16 @@ jobs:
 
       - name: Convert GITHUB_REPOSITORY into lowercase
         run: |
-            echo "REPO=${GITHUB_REPOSITORY,,}" >>${GITHUB_ENV}
+          echo "REPO=${GITHUB_REPOSITORY,,}" >>${GITHUB_ENV}
 
       - name: Build Docker Image
         run: |
-            docker build -t gateway-proxy:${{ matrix.target-cpu }} --build-arg TARGET_CPU=${{ matrix.target-cpu }} .
+          docker build -t gateway-proxy:x86-64 --build-arg TARGET_CPU=x86-64 .
 
-      - name: Create manifest and push it
-        if: env.DOCKER_USERNAME && github.ref == 'refs/heads/main'
+      - name: Push
+        if: github.ref == 'refs/heads/kabals'
         run: |
-            docker tag gateway-proxy:${{ matrix.target-cpu }} ${{ secrets.DOCKERHUB_TARGET }}/gateway-proxy:${{ matrix.target-cpu }}
-            docker push ${{ secrets.DOCKERHUB_TARGET }}/gateway-proxy:${{ matrix.target-cpu }}
-
-            docker tag gateway-proxy:${{ matrix.target-cpu }} ghcr.io/${REPO}:${{ matrix.target-cpu }}
-            docker push ghcr.io/${REPO}:${{ matrix.target-cpu }}
+          docker tag gateway-proxy:x86-64 ghcr.io/${REPO}:x86-64
+          docker tag gateway-proxy:x86-64 ghcr.io/${REPO}:${GITHUB_SHA}
+          docker push ghcr.io/${REPO}:x86-64
+          docker push ghcr.io/${REPO}:${GITHUB_SHA}
