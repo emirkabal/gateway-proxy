@@ -99,29 +99,26 @@ impl Guilds {
     }
 
     fn channels_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<Channel> {
-        self.0
-            .guild_channels(guild_id)
-            .map(|reference| {
-                reference
-                    .iter()
-                    .filter_map(|channel_id| {
-                        let channel = self.0.channel(*channel_id)?;
+        self.0.guild_channels(guild_id).map_or_default(|reference| {
+            reference
+                .iter()
+                .filter_map(|channel_id| {
+                    let channel = self.0.channel(*channel_id)?;
 
-                        if channel.kind.is_thread() {
-                            None
-                        } else {
-                            Some(channel.value().clone())
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+                    if channel.kind.is_thread() {
+                        None
+                    } else {
+                        Some(channel.value().clone())
+                    }
+                })
+                .collect()
+        })
     }
 
     fn presences_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<Presence> {
         self.0
             .guild_presences(guild_id)
-            .map(|reference| {
+            .map_or_default(|reference| {
                 reference
                     .iter()
                     .filter_map(|user_id| {
@@ -139,34 +136,30 @@ impl Guilds {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     fn emojis_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<Emoji> {
-        self.0
-            .guild_emojis(guild_id)
-            .map(|reference| {
-                reference
-                    .iter()
-                    .filter_map(|emoji_id| {
-                        let emoji = self.0.emoji(*emoji_id)?;
+        self.0.guild_emojis(guild_id).map_or_default(|reference| {
+            reference
+                .iter()
+                .filter_map(|emoji_id| {
+                    let emoji = self.0.emoji(*emoji_id)?;
 
-                        Some(Emoji {
-                            animated: emoji.animated(),
-                            available: emoji.available(),
-                            id: emoji.id(),
-                            managed: emoji.managed(),
-                            name: emoji.name().to_string(),
-                            require_colons: emoji.require_colons(),
-                            roles: emoji.roles().to_vec(),
-                            user: emoji
-                                .user_id()
-                                .and_then(|id| self.0.user(id).map(|user| user.value().clone())),
-                        })
+                    Some(Emoji {
+                        animated: emoji.animated(),
+                        available: emoji.available(),
+                        id: emoji.id(),
+                        managed: emoji.managed(),
+                        name: emoji.name().to_string(),
+                        require_colons: emoji.require_colons(),
+                        roles: emoji.roles().to_vec(),
+                        user: emoji
+                            .user_id()
+                            .and_then(|id| self.0.user(id).map(|user| user.value().clone())),
                     })
-                    .collect()
-            })
-            .unwrap_or_default()
+                })
+                .collect()
+        })
     }
 
     fn member(&self, guild_id: Id<GuildMarker>, user_id: Id<UserMarker>) -> Option<Member> {
@@ -188,33 +181,27 @@ impl Guilds {
     }
 
     fn members_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<Member> {
-        self.0
-            .guild_members(guild_id)
-            .map(|reference| {
-                reference
-                    .iter()
-                    .filter_map(|user_id| self.member(guild_id, *user_id))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.0.guild_members(guild_id).map_or_default(|reference| {
+            reference
+                .iter()
+                .filter_map(|user_id| self.member(guild_id, *user_id))
+                .collect()
+        })
     }
 
     fn roles_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<Role> {
-        self.0
-            .guild_roles(guild_id)
-            .map(|reference| {
-                reference
-                    .iter()
-                    .filter_map(|role_id| Some(self.0.role(*role_id)?.value().resource().clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.0.guild_roles(guild_id).map_or_default(|reference| {
+            reference
+                .iter()
+                .filter_map(|role_id| Some(self.0.role(*role_id)?.value().resource().clone()))
+                .collect()
+        })
     }
 
     fn scheduled_events_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<GuildScheduledEvent> {
         self.0
             .scheduled_events(guild_id)
-            .map(|reference| {
+            .map_or_default(|reference| {
                 reference
                     .iter()
                     .filter_map(|event_id| {
@@ -228,13 +215,12 @@ impl Guilds {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     fn stage_instances_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<StageInstance> {
         self.0
             .guild_stage_instances(guild_id)
-            .map(|reference| {
+            .map_or_default(|reference| {
                 reference
                     .iter()
                     .filter_map(|stage_id| {
@@ -242,43 +228,39 @@ impl Guilds {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     fn stickers_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<Sticker> {
-        self.0
-            .guild_stickers(guild_id)
-            .map(|reference| {
-                reference
-                    .iter()
-                    .filter_map(|sticker_id| {
-                        let sticker = self.0.sticker(*sticker_id)?;
+        self.0.guild_stickers(guild_id).map_or_default(|reference| {
+            reference
+                .iter()
+                .filter_map(|sticker_id| {
+                    let sticker = self.0.sticker(*sticker_id)?;
 
-                        Some(Sticker {
-                            available: sticker.available(),
-                            description: Some(sticker.description().to_string()),
-                            format_type: sticker.format_type(),
-                            guild_id: Some(sticker.guild_id()),
-                            id: sticker.id(),
-                            kind: sticker.kind(),
-                            name: sticker.name().to_string(),
-                            pack_id: sticker.pack_id(),
-                            sort_value: sticker.sort_value(),
-                            tags: sticker.tags().to_string(),
-                            user: sticker
-                                .user_id()
-                                .and_then(|id| self.0.user(id).map(|user| user.value().clone())),
-                        })
+                    Some(Sticker {
+                        available: sticker.available(),
+                        description: Some(sticker.description().to_string()),
+                        format_type: sticker.format_type(),
+                        guild_id: Some(sticker.guild_id()),
+                        id: sticker.id(),
+                        kind: sticker.kind(),
+                        name: sticker.name().to_string(),
+                        pack_id: sticker.pack_id(),
+                        sort_value: sticker.sort_value(),
+                        tags: sticker.tags().to_string(),
+                        user: sticker
+                            .user_id()
+                            .and_then(|id| self.0.user(id).map(|user| user.value().clone())),
                     })
-                    .collect()
-            })
-            .unwrap_or_default()
+                })
+                .collect()
+        })
     }
 
     fn voice_states_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<VoiceState> {
         self.0
             .guild_voice_states(guild_id)
-            .map(|reference| {
+            .map_or_default(|reference| {
                 reference
                     .iter()
                     .filter_map(|user_id| {
@@ -302,27 +284,23 @@ impl Guilds {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     fn threads_in_guild(&self, guild_id: Id<GuildMarker>) -> Vec<Channel> {
-        self.0
-            .guild_channels(guild_id)
-            .map(|reference| {
-                reference
-                    .iter()
-                    .filter_map(|channel_id| {
-                        let channel = self.0.channel(*channel_id)?;
+        self.0.guild_channels(guild_id).map_or_default(|reference| {
+            reference
+                .iter()
+                .filter_map(|channel_id| {
+                    let channel = self.0.channel(*channel_id)?;
 
-                        if channel.kind.is_thread() {
-                            Some(channel.value().clone())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+                    if channel.kind.is_thread() {
+                        Some(channel.value().clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        })
     }
 
     /// Guild IDs to replay, collected up front so no cache lock is held while payloads are built.

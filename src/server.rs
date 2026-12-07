@@ -197,7 +197,7 @@ async fn forward_shard(
         if let Ok(serialized) = to_string(&ready_payload) {
             debug!("[Shard {shard_id}] Sending newly created READY");
             let _res = stream_writer.send(Message::text(serialized));
-        };
+        }
 
         // Send GUILD_CREATE/GUILD_DELETEs based on guild availability
         // Build one guild at a time and yield regularly: a full replay is CPU heavy and many
@@ -342,7 +342,7 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
                     }
                 };
 
-                let (shard_id, shard_count) = (identify.d.shard[0], identify.d.shard[1]);
+                let [shard_id, shard_count] = identify.d.shard;
 
                 if shard_count != state.shard_count {
                     warn!("[{addr}] Shard count from client identify mismatched, disconnecting",);
@@ -421,7 +421,7 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
                     if let Some(sender) = compress_tx.take() {
                         shard_forward_task = Some(tokio::spawn(forward_shard(
                             session_id,
-                            shard.clone(),
+                            shard,
                             stream_writer.clone(),
                             false,
                             resume.d.seq,
@@ -438,7 +438,7 @@ pub async fn handle_client<S: 'static + AsyncRead + AsyncWrite + Unpin + Send>(
             _ => {
                 if let Some(sender) = &shard_sender {
                     trace!("[{addr}] Sending {payload:?} to Discord directly");
-                    let _res = sender.send(payload.to_string());
+                    let _res = sender.send(payload.clone());
                 } else {
                     warn!("[{addr}] Client attempted to send payload before IDENTIFY",);
                 }

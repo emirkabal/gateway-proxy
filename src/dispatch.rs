@@ -156,7 +156,7 @@ pub fn update_shard_statistics(
         ConnectionState::Disconnected { .. } => 1.0,
         ConnectionState::Identifying => 2.0,
         ConnectionState::Resuming => 3.0,
-        ConnectionState::FatallyClosed { .. } => 0.0,
+        ConnectionState::FatallyClosed => 0.0,
     };
 
     let latency = latencies.first().map_or(f64::NAN, Duration::as_secs_f64);

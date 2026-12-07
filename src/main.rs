@@ -133,7 +133,7 @@ async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
                 .message_cache_size(0)
                 .build(),
         );
-        let guild_cache = cache::Guilds::new(cache.clone());
+        let guild_cache = cache::Guilds::new(cache);
 
         let ready = state::Ready::new();
 
