@@ -43,7 +43,8 @@ impl Ready {
             tokio::pin!(notified);
             notified.as_mut().enable();
 
-            if let Some(payload) = self.inner.read().unwrap().clone() {
+            let payload = self.inner.read().unwrap().clone();
+            if let Some(payload) = payload {
                 return payload;
             }
 
