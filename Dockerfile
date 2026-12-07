@@ -25,8 +25,11 @@ RUN source $HOME/.cargo/env && \
         cargo build --release --target="$RUST_TARGET"; \
     fi
 
-RUN rm -f target/$RUST_TARGET/release/deps/gateway_proxy*
+RUN rm -rf target/$RUST_TARGET/release/deps/gateway_proxy* target/$RUST_TARGET/release/.fingerprint/gateway-proxy-*
 COPY ./src ./src
+# Cargo decides by file times, and the copied sources can be older than the placeholder main.rs
+# built above (a checkout keeps its own times), which would ship that empty `fn main() {}`.
+RUN find src -type f -exec touch {} +
 
 RUN source $HOME/.cargo/env && \
     if [ "$TARGET_CPU" == 'x86-64' ]; then \
