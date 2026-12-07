@@ -25,7 +25,13 @@ use tokio::{
 use tokio_websockets::{Error, Limits, Message, ServerBuilder};
 use tracing::{debug, error, info, trace, warn};
 
-use std::{convert::Infallible, future::ready, net::SocketAddr, sync::Arc, time::{Duration, Instant}};
+use std::{
+    convert::Infallible,
+    future::ready,
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use crate::{
     config::CONFIG,
@@ -200,7 +206,9 @@ async fn forward_shard(
         let guild_ids = shard_status.guilds.guild_ids();
         for (index, guild_id) in guild_ids.iter().enumerate() {
             if let Some(payload) = shard_status.guilds.get_guild_payload(*guild_id, &mut seq) {
-                trace!("[Shard {shard_id}] Sending newly created GUILD_CREATE/GUILD_DELETE payload");
+                trace!(
+                    "[Shard {shard_id}] Sending newly created GUILD_CREATE/GUILD_DELETE payload"
+                );
                 if stream_writer.send(Message::text(payload)).is_err() {
                     return;
                 }

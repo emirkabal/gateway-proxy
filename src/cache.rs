@@ -330,7 +330,11 @@ impl Guilds {
         self.0.iter().guilds().map(|guild| guild.id()).collect()
     }
 
-    pub fn get_guild_payload(&self, guild_id: Id<GuildMarker>, sequence: &mut usize) -> Option<String> {
+    pub fn get_guild_payload(
+        &self,
+        guild_id: Id<GuildMarker>,
+        sequence: &mut usize,
+    ) -> Option<String> {
         self.0.guild(guild_id).map(|guild| {
             *sequence += 1;
 
