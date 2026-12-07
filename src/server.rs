@@ -217,8 +217,15 @@ async fn forward_shard(
                 tokio::task::yield_now().await;
             }
         }
+        let unavailable = shard_status.guilds.unavailable_guild_payloads(&mut seq);
+        let unavailable_count = unavailable.len();
+        for payload in unavailable {
+            if stream_writer.send(Message::text(payload)).is_err() {
+                return;
+            }
+        }
         info!(
-            "[Shard {shard_id}] Replayed {} guilds in {:?}",
+            "[Shard {shard_id}] Replayed {} guilds and {unavailable_count} unavailable in {:?}",
             guild_ids.len(),
             started.elapsed()
         );

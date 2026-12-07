@@ -330,6 +330,30 @@ impl Guilds {
         self.0.iter().guilds().map(|guild| guild.id()).collect()
     }
 
+    /// Guilds that READY lists as unavailable without a cached guild behind them. Each needs its
+    /// own payload, or a client waiting on every READY guild never finishes loading.
+    pub fn unavailable_guild_payloads(&self, sequence: &mut usize) -> Vec<String> {
+        let guild_ids: Vec<_> = self.0.iter().unavailable_guilds().collect();
+
+        guild_ids
+            .into_iter()
+            .map(|id| {
+                *sequence += 1;
+
+                to_string(&Payload {
+                    d: GuildDelete {
+                        id,
+                        unavailable: Some(true),
+                    },
+                    op: OpCode::Dispatch,
+                    t: "GUILD_DELETE",
+                    s: *sequence,
+                })
+                .unwrap()
+            })
+            .collect()
+    }
+
     pub fn get_guild_payload(
         &self,
         guild_id: Id<GuildMarker>,
